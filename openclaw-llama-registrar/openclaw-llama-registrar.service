@@ -1,0 +1,16 @@
+[Unit]
+Description=openclaw-llama-registrar
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=node
+ExecStart=/opt/llama-autoreg/bin/llama-autoreg registrar run --config /etc/llama-registrar/config.json
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+TimeoutStopSec=20
+[Install]
+WantedBy=multi-user.target

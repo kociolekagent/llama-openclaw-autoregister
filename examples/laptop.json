@@ -1,0 +1,16 @@
+{
+  "installation": "laptop-01",
+  "registrar": "https://openclaw.home.arpa:9443",
+  "nas_lan_ipv4": "192.168.1.2",
+  "lan_interface": "enp3s0",
+  "model_port": 8000,
+  "heartbeat": 30,
+  "token_file": "/etc/llama-node/auth.token",
+  "ca_file": "/etc/llama-node/ca.crt",
+  "capabilities": {
+    "name": "Qwen4-35B-A3B-Q4_K_M",
+    "context": 32768,
+    "max_tokens": 4096,
+    "vision_confirmed": false
+  }
+}

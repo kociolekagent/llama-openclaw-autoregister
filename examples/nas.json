@@ -1,0 +1,27 @@
+{
+  "installation": "laptop-01",
+  "provider": "llama-laptop",
+  "database": "/var/lib/llama-registrar/state.db",
+  "token_file": "/etc/llama-registrar/auth.token",
+  "listen": "0.0.0.0",
+  "port": 9443,
+  "tls_cert": "/etc/llama-registrar/server.crt",
+  "tls_key": "/etc/llama-registrar/server.key",
+  "allowed_cidrs": [
+    "192.168.1.0/24"
+  ],
+  "allowed_ports": [
+    8000
+  ],
+  "ttl": 120,
+  "health_interval": 15,
+  "failure_threshold": 3,
+  "models": {
+    "Qwen4-35B-A3B-Q4_K_M": {
+      "name": "Qwen4-35B-A3B-Q4_K_M",
+      "context": 32768,
+      "max_tokens": 4096,
+      "vision_confirmed": false
+    }
+  }
+}

@@ -1,0 +1,16 @@
+[Unit]
+Description=llama-node-agent
+After=network-online.target llama-server.service
+Wants=network-online.target llama-server.service
+[Service]
+User=llama
+ExecStart=/opt/llama-autoreg/bin/llama-autoreg agent run --config /etc/llama-node/config.json
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+TimeoutStopSec=20
+[Install]
+WantedBy=multi-user.target
