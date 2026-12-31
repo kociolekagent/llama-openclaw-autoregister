@@ -1,4 +1,5 @@
 import shutil
+import socket
 import ssl
 import subprocess
 import tempfile
@@ -9,7 +10,7 @@ import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
-from autoreg.cli import TLSHTTPServer
+from autoreg.cli import TLSHTTPServer, listener
 
 
 @unittest.skipUnless(shutil.which('openssl'), 'requires openssl for an ephemeral test certificate')
@@ -56,3 +57,22 @@ class RegistrarTLS(unittest.TestCase):
                 finally:
                     server.shutdown()
                     thread.join()
+
+            unix_path = str(Path(work) / 'registrar.sock')
+            with listener({'listen_unix': unix_path}, Handler, context) as server:
+                self.assertEqual(Path(unix_path).stat().st_mode & 0o777, 0o600)
+                thread = threading.Thread(target=server.serve_forever)
+                thread.start()
+                try:
+                    client_context = ssl.create_default_context(cafile=cert)
+                    raw = socket.socket(socket.AF_UNIX)
+                    raw.settimeout(3)
+                    raw.connect(unix_path)
+                    with client_context.wrap_socket(raw, server_hostname='localhost') as client:
+                        client.sendall(b'GET /healthz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n')
+                        with client.makefile('rb') as response:
+                            self.assertIn(b'204', response.readline())
+                finally:
+                    server.shutdown()
+                    thread.join()
+            self.assertFalse(Path(unix_path).exists())

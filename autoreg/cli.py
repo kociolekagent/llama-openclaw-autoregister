@@ -1,4 +1,5 @@
-import argparse, json, os, stat, ssl, hmac, time, threading, signal, random, subprocess, urllib.request
+import argparse, json, os, stat, ssl, hmac, time, threading, signal, random, socket, socketserver, subprocess, urllib.request
+from contextlib import contextmanager
 from http.server import HTTPServer, BaseHTTPRequestHandler
 from .core import Registrar, models, Conflict
 
@@ -25,6 +26,35 @@ class TLSHTTPServer(HTTPServer):
         except OSError:
             conn.close()
             raise
+
+class TLSUnixHTTPServer(TLSHTTPServer):
+    address_family=socket.AF_UNIX
+
+    def server_bind(self):
+        socketserver.TCPServer.server_bind(self)
+        self.server_name='localhost'
+        self.server_port=0
+
+@contextmanager
+def listener(cfg,handler,context):
+    path=cfg.get('listen_unix')
+    if path is None:
+        with TLSHTTPServer((cfg['listen'],cfg['port']),handler,context) as server:
+            yield server
+        return
+    import fcntl
+    if not os.path.isabs(path) or 'listen' in cfg or 'port' in cfg:
+        raise ValueError('listen_unix must be absolute and replaces listen/port')
+    flags=os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW
+    with os.fdopen(os.open(path+'.lock',flags,0o600),'r+b') as lock:
+        fcntl.flock(lock,fcntl.LOCK_EX | fcntl.LOCK_NB)
+        if os.path.lexists(path):
+            if not stat.S_ISSOCK(os.lstat(path).st_mode): raise ValueError('refusing to remove non-socket path')
+            os.unlink(path)
+        with TLSUnixHTTPServer(path,handler,context) as server:
+            os.chmod(path,0o600)
+            try: yield server
+            finally: os.unlink(path)
 
 def serve(cfg):
     secret=token(cfg['token_file']); r=Registrar(cfg)
@@ -61,7 +91,7 @@ def serve(cfg):
         while True: r.tick(); time.sleep(cfg['health_interval'])
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.minimum_version=ssl.TLSVersion.TLSv1_2
     context.load_cert_chain(cfg['tls_cert'],cfg['tls_key'])
-    with TLSHTTPServer((cfg['listen'],cfg['port']),Handler,context) as server:
+    with listener(cfg,Handler,context) as server:
         server.last_request=0
         threading.Thread(target=monitor,daemon=True).start()
         server.serve_forever()
