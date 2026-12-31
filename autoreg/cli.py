@@ -56,21 +56,55 @@ def address(cfg):
     if route['dev']!=cfg['lan_interface']: raise ValueError('route is not on configured LAN interface')
     return route['prefsrc']
 
+def model_endpoints(cfg):
+    configured=cfg.get('endpoints')
+    if 'endpoints' in cfg:
+        if 'model_port' in cfg or 'probe_port' in cfg:
+            raise ValueError('use endpoints or model_port/probe_port, not both')
+        if not isinstance(configured,list) or not configured:
+            raise ValueError('endpoints must be a non-empty list')
+    else:
+        configured=[{'model_port':cfg.get('model_port'),'probe_port':cfg.get('probe_port',cfg.get('model_port'))}]
+    result=[]
+    for endpoint in configured:
+        if not isinstance(endpoint,dict): raise ValueError('invalid endpoint')
+        port=endpoint.get('model_port')
+        probe_port=endpoint.get('probe_port',port)
+        if any(type(p) is not int or not 1<=p<=65535 for p in (port,probe_port)):
+            raise ValueError('model_port and probe_port must be TCP ports')
+        result.append((port,probe_port))
+    return result
+
+def active_endpoint(endpoints,probe=models):
+    for port,probe_port in endpoints:
+        try: return port,probe_port,probe('127.0.0.1',probe_port)
+        except (OSError,ValueError,TypeError,KeyError): pass
+    raise OSError('no active local model endpoint')
+
+def registration_body(cfg,action,port=None):
+    body=dict(version=1,installation=cfg['installation'])
+    if action!='deregister':
+        body.update(ipv4=address(cfg),port=port)
+        if 'capabilities' in cfg: body['capabilities']=cfg['capabilities']
+    return body
+
 def agent(cfg):
+    endpoints=model_endpoints(cfg)
     secret=token(cfg['token_file']); stop=threading.Event()
     for sig in (signal.SIGTERM,signal.SIGINT): signal.signal(sig,lambda *a:stop.set())
     if not cfg['registrar'].startswith('https://'): raise ValueError('HTTPS required')
     context=ssl.create_default_context(cafile=cfg.get('ca_file'))
     from .core import NoRedirect
     opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect(),urllib.request.HTTPSHandler(context=context))
-    def send(action):
-        body=dict(version=1,installation=cfg['installation'],ipv4=address(cfg),port=cfg['model_port'],capabilities=cfg['capabilities'])
+    def send(action,port=None):
+        body=registration_body(cfg,action,port)
         req=urllib.request.Request(cfg['registrar']+'/api/v1/'+action,data=json.dumps(body).encode(),headers={'Authorization':'Bearer '+secret,'Content-Type':'application/json'})
         with opener.open(req,timeout=10) as response: response.read(8192)
     attempt=0
     while not stop.is_set():
         try:
-            models('127.0.0.1',cfg['model_port']); send('register' if attempt else 'heartbeat'); attempt=0
+            port,_,_=active_endpoint(endpoints)
+            send('register' if attempt else 'heartbeat',port); attempt=0
             stop.wait(cfg['heartbeat'])
         except Exception:
             attempt+=1; print('registration unavailable; retrying',flush=True)
@@ -85,7 +119,9 @@ def main():
     cfg=load(a.config)
     if a.action=='doctor':
         token(cfg['token_file'])
-        if a.role=='agent': print(address(cfg)); print(models('127.0.0.1',cfg['model_port']))
+        if a.role=='agent':
+            port,probe_port,ids=active_endpoint(model_endpoints(cfg))
+            print(json.dumps(dict(ipv4=address(cfg),model_port=port,probe_port=probe_port,models=ids)))
         else:
             from .core import command
             print(command(['--version'])); command(['config','validate']); print('configuration validated; verify RPC permissions and TLS before deployment')

@@ -1,6 +1,8 @@
 # Architektura, protokół i zagrożenia
 
-Laptop → HTTPS:9443 NAS → HTTP:8000 laptop. NAS → lokalne CLI → Gateway config RPC. Nie ma tunelu SSH ani Docker socket.
+Laptop → HTTPS na skonfigurowanym porcie NAS. NAS → HTTP na ogłoszonym porcie laptopa, np. 8000 dla oryginału lub 8001 dla Obliterated. NAS → lokalne CLI → Gateway config RPC. Nie ma tunelu SSH ani Docker socket.
+
+Agent próbuje lokalnie `/v1/models` na `127.0.0.1`, w kolejności portów sondy z `endpoints`. Ogłasza port LAN pierwszego odpowiadającego profilu, nie port sondy. Przy przełączeniu modeli następny heartbeat aktualizuje jeden provider. NAS niezależnie sprawdza ogłoszony adres, port i faktyczne ID przed zapisem.
 
 POST `/api/v1/register`, `/heartbeat`, `/deregister` (wszystkie pod prefiksem `/api/v1`) wymagają `Authorization: Bearer TOKEN`. JSON: `version:1`, `installation`, `ipv4`, `port`, opcjonalne `capabilities`. Heartbeat wykonuje pełną walidację, odkrycie modeli i synchronizację, dzięki czemu odbudowuje wpis. Wyrejestrowanie wymaga wersji i tożsamości. GET `/api/v1/status` wymaga tokenu, `/healthz` jest publiczne i nie ujawnia stanu.
 

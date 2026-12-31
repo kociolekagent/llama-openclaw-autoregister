@@ -22,6 +22,18 @@ class Tests(unittest.TestCase):
         self.register(); self.register(); self.assertEqual(len(self.backend.values),2); self.assertEqual(self.backend.read('llama-laptop')['models'][0]['input'],['text','image'])
     def test_ip_change(self):
         self.register(); self.body['ipv4']='192.168.1.9'; self.register(); self.assertIn('.9:',self.backend.read('llama-laptop')['baseUrl'])
+    def test_switch_port_and_model_for_same_provider(self):
+        self.cfg['allowed_ports'].append(8001)
+        self.cfg['models']['looped']=dict(name='Qwen Looped',context=131072,max_tokens=4096)
+        self.r.probe=lambda _ip,port: ['looped' if port==8001 else 'qwen']
+        self.register()
+        self.body.update(ipv4='192.168.1.112',port=8001)
+        self.r.request('heartbeat',self.body)
+        provider=self.backend.read('llama-laptop')
+        self.assertEqual(provider['baseUrl'],'http://192.168.1.112:8001/v1')
+        self.assertEqual([m['id'] for m in provider['models']],['looped'])
+        self.assertEqual(provider['models'][0]['contextWindow'],131072)
+        self.assertEqual(self.backend.read('llama-laptop-other'),{'keep':True})
     def test_health_loss_recovery(self):
         self.register(); self.up=False; self.r.tick(); self.assertIsNotNone(self.backend.read('llama-laptop')); self.r.tick(); self.r.tick(); self.assertIsNone(self.backend.read('llama-laptop')); self.up=True; self.r.tick(); self.assertIsNotNone(self.backend.read('llama-laptop'))
     def test_expiry_return_restart(self):

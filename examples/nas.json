@@ -4,22 +4,29 @@
   "database": "/var/lib/llama-registrar/state.db",
   "token_file": "/etc/llama-registrar/auth.token",
   "listen": "0.0.0.0",
-  "port": 9443,
+  "port": 9444,
   "tls_cert": "/etc/llama-registrar/server.crt",
   "tls_key": "/etc/llama-registrar/server.key",
   "allowed_cidrs": [
     "192.168.1.0/24"
   ],
   "allowed_ports": [
-    8000
+    8000,
+    8001
   ],
   "ttl": 120,
   "health_interval": 15,
   "failure_threshold": 3,
   "models": {
-    "Qwen4-35B-A3B-Q4_K_M": {
+    "qwen4-original": {
       "name": "Qwen4-35B-A3B-Q4_K_M",
-      "context": 32768,
+      "context": 163840,
+      "max_tokens": 4096,
+      "vision_confirmed": false
+    },
+    "qwen4-obliterated": {
+      "name": "Qwen4 Obliterated Looped",
+      "context": 131072,
       "max_tokens": 4096,
       "vision_confirmed": false
     }
