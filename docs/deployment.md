@@ -2,7 +2,9 @@
 
 ## Bramki przed wdrożeniem
 
-Najpierw przetestuj na odizolowanej instancji OpenClaw tej samej wersji: format JSON config.get, replacePaths przy usuwaniu dostawcy, obsługę baseHash, uprawnienia Gateway oraz reload. CLI lokalne ma wersję 2026.11.4. Dokumentacja wskazuje, że config.patch RPC potwierdza zastosowanie, ale `gateway.reload.mode=off` może odroczyć je do restartu. Projekt nie wykonuje restartów. Nie używaj przy wyłączonym reload bez odrębnej procedury operatora.
+Najpierw przetestuj na odizolowanej instancji OpenClaw tej samej wersji. Uruchom tam `python3 -m scripts.smoke_gateway --disposable-gateway` z katalogu repozytorium i ze skonfigurowanym CLI. Test używa prawdziwych RPC oraz `models.list`, ale symuluje sondy laptopa. Sprawdza rejestrację, zmianę IP i modelu, brak odpowiedzi, TTL, wyrejestrowanie i zachowanie innych providerów oraz domyślnego modelu. **Nie uruchamiaj go na produkcyjnym Gateway.**
+
+CLI lokalne ma wersję 2026.11.4. W tej wersji `replacePaths` musi wskazywać dokładną ścieżkę `models.providers.<provider>.models`, także przy usuwaniu dostawcy. Dokumentacja wskazuje, że `gateway.reload.mode=off` może odroczyć zastosowanie konfiguracji do restartu. Projekt nie wykonuje restartów. Jeżeli skonfigurowano `agents.defaults.modelPolicy.allow`, sprawdź, czy pozwala na model nowego providera; rejestrator jej nie zmienia.
 
 Nie dostępiono hostowego Compose, definicji obrazu ani konfiguracji Caddy. Nie wolno zastępować entrypointu: `/app/docker-entrypoint.mjs` ma własną logikę lifecycle. Preferowany wariant: osobna usługa z Pythonem i dokładnie tą samą wersją CLI OpenClaw, ograniczonym dostępem do konfiguracji/Gateway i osobnym trwałym wolumenem SQLite. Mapowanie UID, ścieżek i uwierzytelnienia trzeba ustalić na NAS. Nie montuj docker.sock. Nie ma zweryfikowanego gotowego Compose w tej wersji projektu.
 
@@ -25,7 +27,9 @@ openssl rand -hex 32 > auth.token
 
 Przekaż ten sam plik na drugą maszynę przez zaufane SSH/SCP. Zainstaluj certyfikat serwera z SAN dla nazwy rejestratora i zaufane CA na laptopie. Nie wyłączaj weryfikacji TLS. Przykład używa bezpośrednio TLS:9444. Sprawdź dostępność portu na hoście przed wdrożeniem; 9443 bywa zajęty przez Portainera. Integracja Caddy wymaga osobnego sprawdzenia istniejących tras; nie zmieniono jej tutaj.
 
-Firewall: publiczne porty modeli (w przykładzie TCP 8000 i 8001) dostępne dla NAS-u; port wewnętrzny sondy nie powinien być publikowany. Port rejestratora TCP 9444 dostępny tylko z LAN laptopa. Nie publikuj portów w routerze. W sieci niezaufanej potrzebny również TLS dla API modelu — aktualna sonda wspiera wyłącznie HTTP LAN.
+Firewall: publiczne porty modeli (w przykładzie TCP 8000 i 8001) dostępne dla NAS-u; port wewnętrzny sondy nie powinien być publikowany. Port rejestratora TCP 9444 dostępny tylko z LAN laptopa. Nie publikuj portów w routerze.
+
+Jeżeli Gateway w Dockerze jest osiągalny z hosta przez `127.0.0.1:18789`, możliwy jest osobny, nieuprzywilejowany kontener rejestratora w sieci hosta. Ustaw `listen` na adres LAN NAS-u, nie na `0.0.0.0`. Użyj tego samego obrazu OpenClaw (sprawdź Python), prywatnego stanu CLI z danymi uwierzytelnienia Gateway oraz osobnego tokenu laptop → rejestrator. Nie montuj produkcyjnego katalogu OpenClaw, nie publikuj portów Dockera i nie zmieniaj entrypointu Gateway. Przed aktywacją sprawdź z tego kontenera `config.get` i zakres uprawnień tokenu; jest to wariant do zweryfikowania, nie gotowy Compose. W sieci niezaufanej potrzebny również TLS dla API modelu — aktualna sonda wspiera wyłącznie HTTP LAN.
 
 ## Diagnostyka, aktualizacja, usunięcie
 

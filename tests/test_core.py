@@ -1,5 +1,6 @@
-import unittest,tempfile,copy
-from autoreg.core import Registrar,Conflict
+import unittest,tempfile,copy,json
+from unittest.mock import patch
+from autoreg.core import Registrar,Conflict,OpenClaw
 class Backend:
     def __init__(self): self.values={'llama-laptop-other':{'keep':True}}; self.reject=False
     def read(self,p): return copy.deepcopy(self.values.get(p))
@@ -53,4 +54,26 @@ class Tests(unittest.TestCase):
         from concurrent.futures import ThreadPoolExecutor
         with ThreadPoolExecutor(8) as pool: list(pool.map(lambda _:self.register(),range(20)))
         self.assertEqual(len(self.backend.values),2)
+    def test_provider_is_one_path_component(self):
+        for name in ('', 'models.providers.other', 'llama[0]', 'llama/remote', None):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                Registrar({**self.cfg,'provider':name},self.backend)
+
+
+class GatewayPatchTests(unittest.TestCase):
+    def test_exact_model_array_replacement_and_provider_deletion(self):
+        backend=OpenClaw()
+        original={'models':[{'id':'original'}]}
+        replacement={'models':[{'id':'looped'}]}
+        snapshot={'hash':'current','config':{'models':{'providers':{'llama-laptop':original}}}}
+        for new in (replacement,None):
+            with self.subTest(new=new), patch.object(backend,'snapshot',return_value=snapshot), patch.object(backend,'read',return_value=new), patch('autoreg.core.command') as cli:
+                backend.replace('llama-laptop',original,new)
+                dry,rpc,_=cli.call_args_list
+                exact='models.providers.llama-laptop.models'
+                dry_path=exact if new is not None else 'models.providers.llama-laptop'
+                self.assertEqual(dry.args[0][-2:],['--replace-path',dry_path])
+                raw=json.loads(rpc.args[0][4])
+                self.assertEqual(raw['replacePaths'],[exact])
+                self.assertEqual(raw['baseHash'],'current')
 if __name__=='__main__': unittest.main()

@@ -1,4 +1,4 @@
-import json, subprocess, sqlite3, threading, time, ipaddress, urllib.request
+import json, re, subprocess, sqlite3, threading, time, ipaddress, urllib.request
 
 class Conflict(Exception): pass
 
@@ -15,9 +15,15 @@ class OpenClaw:
     def replace(self, provider, old, new):
         snap = self.snapshot()
         if snap['config'].get('models',{}).get('providers',{}).get(provider) != old: raise Conflict('provider changed')
+        path = 'models.providers.'+provider
+        # OpenClaw requires the exact array path, even when deleting its provider.
+        replace_path = path+'.models'
         patch = {'models':{'providers':{provider:new}}}
-        command(['config','patch','--stdin','--dry-run'],json.dumps(patch))
-        command(['gateway','call','config.patch','--params',json.dumps({'raw':json.dumps(patch),'baseHash':snap['hash'],'replacePaths':['models.providers.'+provider],'response':'summary'}),'--json'])
+        # The CLI dry-run requires the replace path to exist in the patch itself;
+        # for removal, the provider is null, so it has no nested models field.
+        dry_path = path if new is None else replace_path
+        command(['config','patch','--stdin','--dry-run','--replace-path',dry_path],json.dumps(patch))
+        command(['gateway','call','config.patch','--params',json.dumps({'raw':json.dumps(patch),'baseHash':snap['hash'],'replacePaths':[replace_path],'response':'summary'}),'--json'])
         command(['config','validate'])
         if self.read(provider) != new: raise Conflict('verification failed')
 
@@ -35,6 +41,8 @@ def models(ip, port):
 
 class Registrar:
     def __init__(self,cfg,backend=None,probe=models,clock=time.time):
+        if not isinstance(cfg.get('provider'),str) or not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_-]{0,63}',cfg['provider']):
+            raise ValueError('provider must be a simple identifier')
         self.cfg,self.backend,self.probe,self.clock=cfg,backend or OpenClaw(),probe,clock
         self.lock=threading.RLock()
         self.db=sqlite3.connect(cfg['database'],check_same_thread=False)
@@ -68,10 +76,13 @@ class Registrar:
             limits=self.cfg['models']
             if any(i not in limits for i in ids): raise ValueError('unknown model')
             entries=[]
+            api='openai-completions'
             for i in ids:
                 m=limits[i]
-                entries.append(dict(id=i,name=m['name'],contextWindow=m['context'],maxTokens=m['max_tokens'],input=['text','image'] if m.get('vision_confirmed',False) else ['text'],cost=dict(input=0,output=0,cacheRead=0,cacheWrite=0)))
-            value=dict(baseUrl=f'http://{ip}:{body["port"]}/v1',api='openai-completions',models=entries)
+                # OpenClaw materializes these defaults in config.get. Include them
+                # explicitly so the ownership check still compares the complete provider.
+                entries.append(dict(id=i,name=m['name'],contextWindow=m['context'],maxTokens=m['max_tokens'],api=api,reasoning=m.get('reasoning',False),input=['text','image'] if m.get('vision_confirmed',False) else ['text'],cost=dict(input=0,output=0,cacheRead=0,cacheWrite=0)))
+            value=dict(baseUrl=f'http://{ip}:{body["port"]}/v1',api=api,models=entries)
             self.sync(value)
             self.state.update(lease={'expires':self.clock()+self.cfg['ttl'],'ipv4':str(ip),'port':body['port'],'value':value},failures=0,last_success=self.clock()); self.save()
     def tick(self):

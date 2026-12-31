@@ -11,6 +11,21 @@ def token(path):
     if len(value)<32: raise ValueError('token too short')
     return value
 
+class TLSHTTPServer(HTTPServer):
+    def __init__(self,address,handler,context):
+        self.tls_context=context
+        super().__init__(address,handler)
+
+    def get_request(self):
+        conn,addr=super().get_request()
+        try:
+            conn.settimeout(5)
+            # Set the timeout before wrap_socket starts the TLS handshake.
+            return self.tls_context.wrap_socket(conn,server_side=True),addr
+        except OSError:
+            conn.close()
+            raise
+
 def serve(cfg):
     secret=token(cfg['token_file']); r=Registrar(cfg)
     class Handler(BaseHTTPRequestHandler):
@@ -44,11 +59,12 @@ def serve(cfg):
                 self.reply(503,{'error':'upstream unavailable'})
     def monitor():
         while True: r.tick(); time.sleep(cfg['health_interval'])
-    threading.Thread(target=monitor,daemon=True).start()
-    server=HTTPServer((cfg['listen'],cfg['port']),Handler); server.last_request=0
     context=ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); context.minimum_version=ssl.TLSVersion.TLSv1_2
-    context.load_cert_chain(cfg['tls_cert'],cfg['tls_key']); server.socket=context.wrap_socket(server.socket,server_side=True)
-    server.serve_forever()
+    context.load_cert_chain(cfg['tls_cert'],cfg['tls_key'])
+    with TLSHTTPServer((cfg['listen'],cfg['port']),Handler,context) as server:
+        server.last_request=0
+        threading.Thread(target=monitor,daemon=True).start()
+        server.serve_forever()
 
 def address(cfg):
     routes=json.loads(subprocess.check_output(['ip','-j','route','get',cfg['nas_lan_ipv4']],text=True))
