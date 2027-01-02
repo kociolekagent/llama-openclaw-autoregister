@@ -1,7 +1,7 @@
 [Unit]
 Description=llama-node-agent
-After=network-online.target llama-server.service
-Wants=network-online.target llama-server.service
+After=network-online.target
+Wants=network-online.target
 [Service]
 User=llama
 ExecStart=/opt/llama-autoreg/bin/llama-autoreg agent run --config /etc/llama-node/config.json
